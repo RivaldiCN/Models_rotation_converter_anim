@@ -1,0 +1,92 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Konverter Pose Duduk</title>
+<meta name="claude:search" content="Konverter animasi Minecraft Bedrock untuk pose duduk. Tempel animasi pose dan template penetral, lalu salin hasil penjumlahan rotasi dan posisinya.">
+<style>
+:root{color-scheme:light;--bg:#e9eef0;--card:#fff;--ink:#17262b;--line:#a9bcc2;--acc:#0b6e69;--on:#fff;--err:#a92f22;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10191c;--card:#1a272b;--ink:#e3eef0;--line:#3c535a;--acc:#62d0c5;--on:#06221f;--err:#ff9b8c}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10191c;--card:#1a272b;--ink:#e3eef0;--line:#3c535a;--acc:#62d0c5;--on:#06221f;--err:#ff9b8c}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:20px 16px}h1{margin:0 0 4px;font-size:1.6rem}
+label,summary{display:block;font-weight:600;margin:16px 0 6px}
+textarea{width:100%;min-height:220px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:13px/1.45 ui-monospace,monospace}
+button{margin-top:12px;padding:10px 18px;border:0;border-radius:6px;background:var(--acc);color:var(--on);font:600 1rem system-ui,sans-serif;cursor:pointer}
+#msg{color:var(--err);min-height:1.5em;margin:8px 0 0}
+</style></head><body><main>
+<h1>Konverter pose duduk</h1>
+<div>Hasil = template + pose.</div>
+<label for="in">Animasi pose (boleh lebih dari satu)</label>
+<textarea id="in" spellcheck="false" placeholder='"animation.valdi_cc201.new": { "loop": true, "bones": { ... } }'></textarea>
+<details><summary>Template penetral (ubah kalau perlu)</summary>
+<textarea id="tp" spellcheck="false" aria-label="Template">"animation.train.seat_tamplate": {
+  "bones": {
+    "body": { "rotation": [0, 0, 0] },
+    "head": { "rotation": [0, 0, 0] },
+    "rightArm": { "rotation": [36, 0, 0] },
+    "rightItem": { "rotation": [0, 0, 0] },
+    "leftArm": { "rotation": [36, 0, 0] },
+    "rightLeg": { "rotation": [72, -18, 0] },
+    "leftLeg": { "rotation": [72, 18, 0] }
+  }
+}</textarea></details>
+<label><input type="checkbox" id="fp" checked> Jangan sampai animasi tangan kena di first person</label>
+<button id="go">Konversi</button>
+<p id="msg" role="status"></p>
+<label for="out">Hasil</label>
+<textarea id="out" readonly></textarea>
+<button id="cp">Salin hasil</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function parse(s){
+  s=s.replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g,(m,q)=>q||'')
+     .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g,(m,q)=>q||'').trim().replace(/,$/,'');
+  if(!s.startsWith('{'))s='{'+s+'}';
+  const o=JSON.parse(s);return o.animations||o;
+}
+function num(v,o){
+  if(!o)return v;
+  if(typeof v==='number')return Math.round((v+o)*1e4)/1e4;
+  return '('+v+') + ('+o+')';
+}
+function add(v,o){
+  if(Array.isArray(v))return v.map((x,i)=>num(x,o[i]));
+  if(v===undefined)return o.slice();
+  if(typeof v!=='object')return o.map(x=>num(v,x));
+  const r={};for(const k in v)r[k]=k==='lerp_mode'?v[k]:add(v[k],o);return r;
+}
+function hide(v){
+  if(Array.isArray(v))return v.map(hide);
+  if(v&&typeof v==='object'){const r={};for(const k in v)r[k]=k==='lerp_mode'?v[k]:hide(v[k]);return r}
+  return v===0?0:'v.is_first_person ? 0.0 : ('+v+')';
+}
+$('go').onclick=()=>{
+  $('msg').textContent='';$('out').value='';
+  try{
+    const t=Object.values(parse($('tp').value))[0].bones,all=parse($('in').value),out=[];
+    for(const [name,a] of Object.entries(all)){
+      if(!a||!a.bones)throw new Error('"'+name+'" tidak punya "bones".');
+      const bones=JSON.parse(JSON.stringify(a.bones));
+      for(const b in t){
+        bones[b]=bones[b]||{};
+        for(const ch of ['rotation','position'])
+          if(t[b][ch])bones[b][ch]=add(bones[b][ch],t[b][ch]);
+      }
+      if($('fp').checked)for(const b of ['root','rightArm','leftArm','rightItem','leftItem'])
+        for(const ch of ['rotation','position'])
+          if(bones[b]&&bones[b][ch]!==undefined)bones[b][ch]=hide(bones[b][ch]);
+      const res=Object.assign({},a,{override_previous_animation:false,bones});
+      out.push(JSON.stringify(name)+': '+JSON.stringify(res,null,2).replace(/\[\s+([^\[\]{}]*?)\s+\]/g,(m,x)=>'['+x.replace(/,\s+/g,', ')+']'));
+    }
+    if(!out.length)throw new Error('Belum ada animasi.');
+    $('out').value=out.join(',\n');
+  }catch(e){$('msg').textContent='Gagal membaca animasi. Periksa kurung dan koma. ('+e.message+')'}
+};
+$('cp').onclick=async()=>{
+  const o=$('out');if(!o.value)return;
+  try{await navigator.clipboard.writeText(o.value);$('cp').textContent='Tersalin'}
+  catch(e){o.select();$('cp').textContent=document.execCommand('copy')?'Tersalin':'Teks dipilih, salin manual'}
+  setTimeout(()=>$('cp').textContent='Salin hasil',2000);
+};
+</script></body></html>
